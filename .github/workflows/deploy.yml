@@ -36,22 +36,22 @@ jobs:
         DEPLOY_PATH: /var/www/html/devops-blog
       run: |
         # Install OpenSSH client
-        apt-get update && apt-get install -y openssh-client
+        sudo apt-get update && sudo apt-get install -y openssh-client
 
-        # Create SSH directory and configure
+        # Prepare SSH key
         mkdir -p ~/.ssh
         echo "$DEPLOY_KEY" > ~/.ssh/deploy_key
         chmod 600 ~/.ssh/deploy_key
         ssh-keyscan -H $DEPLOY_HOST >> ~/.ssh/known_hosts 2>/dev/null || true
 
-        # Create remote directory if it doesn't exist
-        ssh -i ~/.ssh/deploy_key $DEPLOY_USER@$DEPLOY_HOST "mkdir -p $DEPLOY_PATH"
+        # Prepare remote deployment directory and temporary staging
+        ssh -i ~/.ssh/deploy_key $DEPLOY_USER@$DEPLOY_HOST "sudo mkdir -p $DEPLOY_PATH && sudo mkdir -p /tmp/devops-blog && sudo chown -R $DEPLOY_USER:$DEPLOY_USER /tmp/devops-blog"
 
-        # Copy files to remote server
-        scp -i ~/.ssh/deploy_key -r build/* $DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/
+        # Copy files to the remote temporary staging directory
+        scp -i ~/.ssh/deploy_key -r build/* $DEPLOY_USER@$DEPLOY_HOST:/tmp/devops-blog/
 
-        # Set proper permissions
-        ssh -i ~/.ssh/deploy_key $DEPLOY_USER@$DEPLOY_HOST "sudo chown -R www-data:www-data $DEPLOY_PATH && sudo chmod -R 755 $DEPLOY_PATH"
+        # Move files into Apache directory with sudo and set permissions
+        ssh -i ~/.ssh/deploy_key $DEPLOY_USER@$DEPLOY_HOST "sudo cp -r /tmp/devops-blog/* $DEPLOY_PATH/ && sudo chown -R www-data:www-data $DEPLOY_PATH && sudo chmod -R 755 $DEPLOY_PATH"
 
         # Verify deployment
         ssh -i ~/.ssh/deploy_key $DEPLOY_USER@$DEPLOY_HOST "ls -lah $DEPLOY_PATH"
