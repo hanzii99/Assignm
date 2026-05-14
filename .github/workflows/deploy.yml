@@ -1,0 +1,65 @@
+name: Deploy DevOps Blog to Apache
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Create deployment package
+      run: |
+        mkdir -p build
+        cp index.html styles.css script.js build/
+        tar -czf devops-blog.tar.gz -C build .
+        ls -lh devops-blog.tar.gz
+
+    - name: Upload artifact
+      uses: actions/upload-artifact@v3
+      with:
+        name: devops-blog
+        path: build/
+        retention-days: 5
+
+    - name: Deploy to Apache Server
+      env:
+        DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+        DEPLOY_PATH: /var/www/html/devops-blog
+      run: |
+        # Install OpenSSH client
+        apt-get update && apt-get install -y openssh-client
+
+        # Create SSH directory and configure
+        mkdir -p ~/.ssh
+        echo "$DEPLOY_KEY" > ~/.ssh/deploy_key
+        chmod 600 ~/.ssh/deploy_key
+        ssh-keyscan -H $DEPLOY_HOST >> ~/.ssh/known_hosts 2>/dev/null || true
+
+        # Create remote directory if it doesn't exist
+        ssh -i ~/.ssh/deploy_key $DEPLOY_USER@$DEPLOY_HOST "mkdir -p $DEPLOY_PATH"
+
+        # Copy files to remote server
+        scp -i ~/.ssh/deploy_key -r build/* $DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/
+
+        # Set proper permissions
+        ssh -i ~/.ssh/deploy_key $DEPLOY_USER@$DEPLOY_HOST "sudo chown -R www-data:www-data $DEPLOY_PATH && sudo chmod -R 755 $DEPLOY_PATH"
+
+        # Verify deployment
+        ssh -i ~/.ssh/deploy_key $DEPLOY_USER@$DEPLOY_HOST "ls -lah $DEPLOY_PATH"
+
+    - name: Deployment notification
+      if: success()
+      run: echo "✅ DevOps Blog successfully deployed to Apache server!"
+
+    - name: Deployment failure notification
+      if: failure()
+      run: echo "❌ Deployment failed. Check logs above for details."
